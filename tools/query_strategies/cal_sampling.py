@@ -30,7 +30,7 @@ class CAL_Sampling_Scene(Strategy):
         self.s_weight = getattr(cfg.ALSSL_TRAIN, 'S_CLASSWEIGHT', [1, 1, 1])
         self.uncer_class = getattr(cfg.ALSSL_TRAIN, 'UNCER_CLASS', False)
         self.sample_weight = getattr(cfg.ALSSL_TRAIN, 'SAMPLE_WEIGHT', [5, 1])
-        assert sum(self.class_weight) == len(self.class_weight), 'sum error ! should equal to class numbers'
+        assert np.isclose(sum(self.class_weight), len(self.class_weight), rtol=0, atol=1e-8), 'sum error ! should equal to class numbers'
         self.class_ensemble_thresh = getattr(cfg.ALSSL_TRAIN, 'CLASS_ENSEMBLE_THRESH', [0.8, 0.8, 0.8])
         self.class_ensemble_iou_thresh = getattr(cfg.ALSSL_TRAIN, 'CLASS_ENSEMBLE_iou_THRESH', 0.5)
         self.reliable_iou_thresh = getattr(cfg.ALSSL_TRAIN, 'Reliable_iou_THRESH', 0.2)

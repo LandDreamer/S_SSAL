@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 
-# PY_ARGS=${@:1}
+set -e
+cd "$(dirname "$0")/.."
 
 # randomly selecting initial frames 
-python select_frames.py --cfg cfgs/waymo_selected_labels/pv_rcnn_pretrain_selected_box5000.yaml --extra_tag box5000 
+mkdir -p ../output/waymo_select_samples/select_box-5000
+python select_frames.py --cfg cfgs/waymo_selected_labels/pv_rcnn_pretrain_selected_box5000.yaml --extra_tag box5000
+class_weights=$(python compute_class_weights.py waymo --weights-only)
 
 # normal pretrain
 python construct_ssl_database.py  --extra_tag box5000 --extra_tag_2 database  --construct_set gt \
@@ -22,7 +25,8 @@ python test_training.py --extra_tag box5000normalpretrain --cfg cfgs/waymo_selec
 # AL sampling
 python al_sampling.py --construct_set gt --extra_tag box5000normalpretrain \
  --cfg cfgs/al_waymo/pv_rcnn_al_cal_normalpretrain_box5000.yaml \
- --pretrained_model ../output/waymo_selected_labels/pv_rcnn_pretrain_selected_box5000/box5000normalpretrain/ckpt/checkpoint_epoch_30.pth
+ --pretrained_model ../output/waymo_selected_labels/pv_rcnn_pretrain_selected_box5000/box5000normalpretrain/ckpt/checkpoint_epoch_30.pth \
+ --set ALSSL_TRAIN.SAMPLE_CLASSWEIGHT "$class_weights"
 
 
 # Final model deliver
