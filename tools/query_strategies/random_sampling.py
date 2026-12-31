@@ -1,8 +1,8 @@
 import random
-from .strategy import Strategy
+
 import tqdm
-import torch
-from pcdet.models import load_data_to_gpu
+
+from .strategy import Strategy
 
 
 class RandomSampling_Scene(Strategy):
@@ -10,50 +10,26 @@ class RandomSampling_Scene(Strategy):
         super(RandomSampling_Scene, self).__init__(model, labelled_loader, unlabelled_loader, rank, active_label_dir, cfg, logger=logger)
 
     def query(self, leave_pbar=True, al_round=None):
-        if len(self.bbox_records) == 0:
-            
-            val_dataloader_iter = iter(self.unlabelled_loader)
-            val_loader = self.unlabelled_loader
-            total_it_each_epoch = len(self.unlabelled_loader)
-            all_frames = []
+        is_kitti = 'Kitti' in self.cfg.DATA_CONFIG.DATASET
+        candidates = []
+        for batch in tqdm.tqdm(self.unlabelled_loader, leave=leave_pbar, disable=self.rank != 0,
+                               desc=f'going through_unlabelled_set_epoch_{al_round}', dynamic_ncols=True):
+            for frame_id, gt_names in zip(batch['frame_id'], batch['gt_names'][0]):
+                if len(gt_names) == 0:
+                    continue
+                # KITTI drops DontCare objects from gt_names before batching.
+                if is_kitti and any(obj.cls_type == 'DontCare' for obj in self.labelled_set.get_label(frame_id)):
+                    continue
+                candidates.append((frame_id, len(gt_names)))
 
-            if self.rank == 0:
-                pbar = tqdm.tqdm(total=total_it_each_epoch, leave=leave_pbar,
-                                desc='going through_unlabelled_set_epoch_%d' % al_round, dynamic_ncols=True)
-            self.model.eval()
-            for cur_it in range(total_it_each_epoch):
-                try:
-                    unlabeled_batch = next(val_dataloader_iter)
-                except StopIteration:
-                    unlabeled_dataloader_iter = iter(val_loader)
-                    unlabeled_batch = next(unlabeled_dataloader_iter)
-                with torch.no_grad():
-                    load_data_to_gpu(unlabeled_batch)
-                    for batch_inx in range(len(unlabeled_batch['frame_id'])):
-                        all_frames.append((unlabeled_batch['frame_id'][batch_inx], unlabeled_batch['gt_names'][0][batch_inx]))
-
-                if self.rank == 0:
-                    pbar.update()
-                    pbar.refresh()
-
-            if self.rank == 0:
-                pbar.close()
-
-        random.shuffle(all_frames)
-        selected_frames = all_frames#[:self.cfg.ACTIVE_TRAIN.SELECT_NUMS]
-        selected_frames_by_boxes = []
-        thresh = self.cfg.ALSSL_TRAIN.get('SELECT_BOX_NUMS', 0)
-        if thresh > 0:
-            s = 0
-            for idx in range(len(selected_frames)):
-                num_boxes = len(selected_frames[idx][1])
-                s += num_boxes
-                if s > thresh:
-                    break
-                selected_frames_by_boxes.append(selected_frames[idx][0])
-            selected_frames = selected_frames_by_boxes
-        else:
-            selected_frames = [frame[0] for frame in selected_frames]         
-        
-        
+        random.shuffle(candidates)
+        budget = self.cfg.ALSSL_TRAIN.get('SELECT_BOX_NUMS', 0)
+        selected_frames = []
+        selected_boxes = 0
+        for frame_id, num_boxes in candidates:
+            selected_frames.append(frame_id)
+            selected_boxes += num_boxes
+            # As in CAL, annotate the entire frame that reaches the box budget.
+            if budget > 0 and selected_boxes >= budget:
+                break
         return selected_frames
